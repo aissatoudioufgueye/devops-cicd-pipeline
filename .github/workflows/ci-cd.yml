@@ -11,6 +11,7 @@ env:
   IMAGE_TAG: ${{ github.sha }}
 
 jobs:
+
   ci:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest
@@ -31,3 +32,37 @@ jobs:
           context: .
           push: true
           tags: ${{ env.DOCKER_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+
+  scan:
+    name: Scan de sécurité avec Trivy
+    runs-on: ubuntu-latest
+    needs: ci
+
+    steps:
+      - name: Générer le rapport Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: docker.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+          format: json
+          output: trivy-report.json
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+
+      - name: Publier le rapport Trivy
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-security-report
+          path: trivy-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Bloquer si une vulnérabilité CRITICAL corrigible existe
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: docker.io/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
